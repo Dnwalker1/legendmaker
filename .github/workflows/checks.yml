@@ -1,0 +1,30 @@
+# Runs the app's own checks (tests, type check, lint) on every push and pull
+# request. Nothing is built or sent anywhere.
+name: Checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Tests
+        run: npm test -- --ci
+      - name: Type check
+        run: npm run typecheck
+      - name: Lint
+        run: npx expo lint
+      - name: Website backend test
+        run: node --test wix-backend/tests/legendDesign.test.mjs

@@ -7,7 +7,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef } from 'react';
 import { AppState, Text, View } from 'react-native';
-import { api } from '../api';
+import { api, usingMockApi } from '../api';
 import { clearPendingCheckout, loadPendingCheckout } from '../lib/pendingCheckout';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -73,11 +73,28 @@ function Navigator() {
   }, [loaded]);
 
   if (!loaded) return null;
+  if (usingMockApi && !__DEV__) return <NoBackendScreen />;
   return (
     <>
       <StatusBar style="auto" />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.cream } }} />
     </>
+  );
+}
+
+// A tester or store build made without EXPO_PUBLIC_API_BASE_URL would run on
+// the built-in mock and take fake orders. Stop here instead, so a wrong build
+// is caught on the first launch, not after someone pays for nothing.
+function NoBackendScreen() {
+  return (
+    <View style={{ flex: 1, justifyContent: 'center', gap: 16, padding: 24, backgroundColor: colors.cream }}>
+      <StatusBar style="auto" />
+      <H1>This build isn&apos;t set up yet</H1>
+      <Body>
+        It was made without the website address, so it can&apos;t make portraits or take orders. Please delete it and
+        install the latest test build instead.
+      </Body>
+    </View>
   );
 }
 

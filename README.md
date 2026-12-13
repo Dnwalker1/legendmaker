@@ -20,9 +20,9 @@ npx expo start
 ```
 
 Without configuration the app runs on the built-in mock backend
-(`src/api/mock.ts`). **The live website does not know this app yet**: do not
-point it at goodwookie.com until the backend work in `docs/backend-api.md` is
-published.
+(`src/api/mock.ts`). For the real website set EXPO_PUBLIC_API_BASE_URL and
+EXPO_PUBLIC_DESIGN_APP_KEY; tester and store builds stop with a notice if the
+address is missing, so they can never take orders on the mock.
 
 ## Checks
 
@@ -32,12 +32,8 @@ npm run typecheck
 npm run lint
 ```
 
-## Before the first store build
+## Closed testing
 
-- Settle the name, then set it in `src/brand.ts` and `app.json` (name, slug,
-  scheme, bundle ID, package, permission text). The bundle ID cannot change
-  after release.
-- Run `npx eas-cli@latest init` to create this app's OWN EAS project. The
-  Design Your Pet project ID and update URL were removed on purpose, so an
-  update for this app can never be sent to Design Your Pet phones.
-- Replace the placeholder art (see the spec).
+Builds run from GitHub Actions (Android test build, iOS TestFlight build). What's
+done and what's left is in [`docs/closed-test-checklist.md`](docs/closed-test-checklist.md);
+store text and form answers are in [`docs/store-listing.md`](docs/store-listing.md).
