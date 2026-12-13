@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-let src = fs.readFileSync('/home/claude/legendmaker/wix-backend/legendDesign.web.js','utf8');
+let src = fs.readFileSync(new URL('../legendDesign.web.js', import.meta.url), 'utf8');
 src = src.replace(/import\s*\{([^}]*)\}\s*from\s*'([^']+)';/g, (m, names, mod) => `const {${names.replace(/ as /g, ': ')}} = globalThis.__stubs['${mod}'];`);
 src = src.replace(/import\s+(\w+)\s+from\s*'([^']+)';/g, (m, name, mod) => `const ${name} = globalThis.__stubs['${mod}'].default;`);
 src = src.replace(/import\s*\*\s*as\s+(\w+)\s+from\s*'([^']+)';/g, (m, name, mod) => `const ${name} = globalThis.__stubs['${mod}'];`);
