@@ -1,0 +1,118 @@
+# Builds Legend Maker for iPhone on EAS, and (when "submit" is ticked) sends the
+# build to App Store Connect so it shows in TestFlight.
+#
+# Start it from the Actions tab: "iOS TestFlight build" > "Run workflow".
+#
+# Before the first run:
+#   - Legend Maker needs its own app record in App Store Connect, and its
+#     Apple ID (App Information > Apple ID) goes in eas.json as
+#     submit.production.ios.ascAppId. Never reuse Design Your Pet's ID.
+#   - One run of `eas build -p ios --profile production --auto-submit` from a
+#     computer sets up the signing certificate, provisioning profile and App
+#     Store Connect API key on Expo.
+#   - EXPO_TOKEN secret in the GitHub environment legend-maker-token, and the
+#     two EXPO_PUBLIC_ variables in the Expo "production" environment.
+name: iOS TestFlight build
+
+on:
+  workflow_dispatch:
+    inputs:
+      submit:
+        description: Send the build to TestFlight when it finishes
+        type: boolean
+        default: true
+      wait:
+        description: Wait for the build and show the result here
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment: legend-maker-token
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Check the setup
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          SUBMIT: ${{ inputs.submit }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::EXPO_TOKEN is empty. Add it as a secret in the GitHub environment legend-maker-token."
+            exit 1
+          fi
+          asc=$(jq -r '.submit.production.ios.ascAppId // empty' eas.json)
+          if [ "$SUBMIT" = "true" ] && [ -z "$asc" ]; then
+            echo "::error::eas.json has no submit.production.ios.ascAppId. Add Legend Maker's Apple ID from App Store Connect, or run with 'submit' off."
+            exit 1
+          fi
+          if [ "$asc" = "6828224743" ]; then
+            echo "::error::eas.json has Design Your Pet's App Store ID. Use Legend Maker's own."
+            exit 1
+          fi
+
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          packager: npm
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install app dependencies
+        run: npm ci
+
+      - name: Check the Expo environment variables
+        run: |
+          if ! out=$(eas env:list production --format short 2>/dev/null); then
+            echo "::error::Couldn't list the Expo \"production\" environment variables."
+            exit 1
+          fi
+          names=$(echo "$out" | cut -d= -f1 | tr -d ' ')
+          missing=""
+          for n in EXPO_PUBLIC_API_BASE_URL EXPO_PUBLIC_DESIGN_APP_KEY; do
+            echo "$names" | grep -qx "$n" || missing="$missing $n"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing in the Expo \"production\" environment:$missing. Add them on expo.dev, then run this again."
+            exit 1
+          fi
+
+      - name: Build on EAS (and send to TestFlight)
+        env:
+          WAIT: ${{ inputs.wait }}
+          SUBMIT: ${{ inputs.submit }}
+        run: |
+          if [ "$WAIT" = "true" ]; then wait_flag=--wait; else wait_flag=--no-wait; fi
+          submit_flag=
+          if [ "$SUBMIT" = "true" ]; then submit_flag=--auto-submit; fi
+          eas build --profile production --platform ios --non-interactive --json $wait_flag $submit_flag > build.json
+          id=$(jq -r '.[0].id' build.json)
+          status=$(jq -r '.[0].status' build.json)
+          if [ "$WAIT" = "true" ] && [ "$status" != "FINISHED" ] && eas build:view "$id" --json > view.json 2>/dev/null; then
+            status=$(jq -r '.status' view.json)
+          fi
+          page="https://expo.dev/accounts/goodwookies-team/projects/legend-maker/builds/$id"
+          {
+            echo "## Legend Maker iOS build"
+            echo ""
+            echo "- Branch: \`${GITHUB_REF_NAME}\` at \`${GITHUB_SHA::7}\`"
+            echo "- EAS build: [$id]($page) ($status)"
+            if [ "$SUBMIT" = "true" ]; then echo "- Sent to App Store Connect when the build finishes; Apple processes it before it shows in TestFlight."; else echo "- Not sent to TestFlight (submit was off)."; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$WAIT" = "true" ] && [ "$status" != "FINISHED" ]; then
+            echo "::error::EAS build ended as $status. See $page"
+            exit 1
+          fi

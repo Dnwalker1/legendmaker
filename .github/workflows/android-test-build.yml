@@ -1,0 +1,109 @@
+# Builds Legend Maker for Android on EAS (Expo's servers).
+#
+# Start it from the Actions tab: "Android test build" > "Run workflow", and
+# pick the branch. By default it builds an installable test APK with the
+# "preview" profile. Tick "play_build" for the signed Android App Bundle (.aab)
+# that goes on the closed testing track in Play Console (the "production"
+# profile). Nothing is uploaded to Google Play: that upload stays a manual step.
+#
+# Before the first run:
+#   - add the EXPO_TOKEN secret to a GitHub environment named legend-maker-token
+#     (Settings > Environments), and
+#   - on expo.dev (legend-maker > Environment variables) set
+#     EXPO_PUBLIC_API_BASE_URL and EXPO_PUBLIC_DESIGN_APP_KEY for preview and
+#     production. Without them the app would run on its built-in mock, so this
+#     workflow stops, and the app itself shows a stop screen.
+name: Android test build
+
+on:
+  workflow_dispatch:
+    inputs:
+      play_build:
+        description: Build the Google Play bundle (.aab) instead of a test APK
+        type: boolean
+        default: false
+      wait:
+        description: Wait for the build and link the file in the run summary
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-build-${{ github.ref }}-${{ inputs.play_build && 'play' || 'test' }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment: legend-maker-token
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Check for the Expo token
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::EXPO_TOKEN is empty. Add it as a secret in the GitHub environment legend-maker-token."
+            exit 1
+          fi
+
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          packager: npm
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install app dependencies
+        run: npm ci
+
+      - name: Check the Expo environment variables
+        # Only names are printed, never values.
+        env:
+          ENV_NAME: ${{ inputs.play_build && 'production' || 'preview' }}
+        run: |
+          if ! out=$(eas env:list "$ENV_NAME" --format short 2>/dev/null); then
+            echo "::error::Couldn't list the Expo \"$ENV_NAME\" environment variables."
+            exit 1
+          fi
+          names=$(echo "$out" | cut -d= -f1 | tr -d ' ')
+          missing=""
+          for n in EXPO_PUBLIC_API_BASE_URL EXPO_PUBLIC_DESIGN_APP_KEY; do
+            echo "$names" | grep -qx "$n" || missing="$missing $n"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing in the Expo \"$ENV_NAME\" environment:$missing. Add them on expo.dev, then run this again."
+            exit 1
+          fi
+
+      - name: Build on EAS
+        env:
+          WAIT: ${{ inputs.wait }}
+          PROFILE: ${{ inputs.play_build && 'production' || 'preview' }}
+        run: |
+          if [ "$WAIT" = "true" ]; then wait_flag=--wait; else wait_flag=--no-wait; fi
+          eas build --profile "$PROFILE" --platform android --non-interactive --json $wait_flag > build.json
+          id=$(jq -r '.[0].id' build.json)
+          status=$(jq -r '.[0].status' build.json)
+          file=$(jq -r '.[0].artifacts.buildUrl // empty' build.json)
+          page="https://expo.dev/accounts/goodwookies-team/projects/legend-maker/builds/$id"
+          if [ "$PROFILE" = "production" ]; then kind="AAB for Google Play"; else kind="Test APK"; fi
+          {
+            echo "## Legend Maker Android build ($PROFILE)"
+            echo ""
+            echo "- Branch: \`${GITHUB_REF_NAME}\` at \`${GITHUB_SHA::7}\`"
+            echo "- EAS build: [$id]($page) ($status)"
+            if [ -n "$file" ]; then echo "- $kind: [download]($file)"; else echo "- $kind: on the build page when it finishes."; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$WAIT" = "true" ] && [ "$status" != "FINISHED" ]; then
+            echo "::error::EAS build ended as $status. See $page"
+            exit 1
+          fi
