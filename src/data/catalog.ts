@@ -51,7 +51,7 @@ export const STYLES: DesignStyle[] = [
     name: 'Rock Star',
     siteKey: 'legendRockStar',
     sample: require('../../assets/images/styles/rockstar.webp'),
-    blurb: 'Centre stage under the lights, on the tour poster of a band that only exists for you.',
+    blurb: 'Center stage under the lights, on the tour poster of a band that only exists for you.',
     allowsText: true,
     textExample: 'DON LIVE',
   },
